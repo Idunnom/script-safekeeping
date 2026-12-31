@@ -1,1 +1,2 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Idunnom/script-safekeeping/refs/heads/main/csgo%20knife%20viewmodel"))()
+loadstring(game:HttpGet("https://scriptblox.com/raw/Universal-Script-bhop-r6r15-by-ffddd22225-237591"))()
