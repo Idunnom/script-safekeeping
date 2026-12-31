@@ -1,0 +1,1 @@
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Idunnom/script-safekeeping/refs/heads/main/csgo%20knife%20viewmodel"))()
