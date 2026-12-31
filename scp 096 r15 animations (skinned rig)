@@ -17,7 +17,7 @@ end
 
 -- ANIMATION SETTINGS
 local IDS = {
-    Idle   = "rbxassetid://116841241743042",
+    Idle   = "rbxassetid://91569878984022",
     Walk   = "rbxassetid://120822223382691",
     Sprint = "rbxassetid://85192119731859",
 }
