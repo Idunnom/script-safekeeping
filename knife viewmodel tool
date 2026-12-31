@@ -1,0 +1,105 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+local ASSET_ID = 18642361017
+-- Change these if the knife sits wrong on screen
+local OFFSET = CFrame.new(1.5, -0.9, -3)
+local ROTATION = CFrame.Angles(1, math.rad(306), 194.1)
+
+local template
+local viewmodel
+
+local function loadTemplate()
+	if template then return template end
+
+	local objects
+
+	-- Option 1: a copy placed in ReplicatedStorage (for your own game)
+	local stored = ReplicatedStorage:FindFirstChild("KnifeModel")
+	if stored then
+		objects = { stored:Clone() }
+	else
+		-- Option 2: load by asset ID (not allowed in a normal LocalScript)
+		local ok, result = pcall(function()
+			return game:GetObjects("rbxassetid://" .. ASSET_ID)
+		end)
+		if not ok then
+			warn("Couldn't load knife model:", result)
+			return nil
+		end
+		objects = result
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "KnifeViewmodel"
+	for _, object in ipairs(objects) do
+		object.Parent = model
+	end
+
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") then
+			d:Destroy() -- strip any scripts inside the asset
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+		end
+	end
+
+	if not model:FindFirstChildWhichIsA("BasePart", true) then
+		warn("The asset has no parts to show")
+		return nil
+	end
+
+	template = model
+	return template
+end
+
+local function removeViewmodel()
+	RunService:UnbindFromRenderStep("KnifeViewmodel")
+	if viewmodel then
+		viewmodel:Destroy()
+		viewmodel = nil
+	end
+end
+
+local function createViewmodel()
+	removeViewmodel()
+
+	local source = loadTemplate()
+	if not source then return end
+
+	viewmodel = source:Clone()
+	viewmodel.Parent = workspace.CurrentCamera
+
+	RunService:BindToRenderStep("KnifeViewmodel", Enum.RenderPriority.Camera.Value + 1, function()
+		viewmodel:PivotTo(workspace.CurrentCamera.CFrame * OFFSET * ROTATION)
+	end)
+end
+
+local function giveTool(character)
+	removeViewmodel()
+
+	local backpack = player:WaitForChild("Backpack")
+	local tool = Instance.new("Tool")
+	tool.Name = "Knife"
+	tool.RequiresHandle = false
+	tool.CanBeDropped = false
+
+	tool.Equipped:Connect(createViewmodel)
+	tool.Unequipped:Connect(removeViewmodel)
+	tool.Destroying:Connect(removeViewmodel)
+	tool.Parent = backpack
+
+	character:WaitForChild("Humanoid").Died:Connect(removeViewmodel)
+end
+
+player.CharacterAdded:Connect(giveTool)
+if player.Character then
+	giveTool(player.Character)
+end
