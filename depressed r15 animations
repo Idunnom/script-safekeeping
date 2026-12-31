@@ -1,8 +1,4 @@
---[[
-	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
-]]
--- John Doe Anims (versão estável) - Solara
--- Idle funciona | Walk/Sprint tenta carregar
+-- Custom Anims
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
