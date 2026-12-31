@@ -11,8 +11,7 @@ local hum = char:WaitForChild("Humanoid")
 local root = char:WaitForChild("HumanoidRootPart")
 
 if hum.RigType ~= Enum.HumanoidRigType.R15 then
-    warn("Só R15")
-    return
+    warn("Not R15")
 end
 
 -- ANIMATION SETTINGS
