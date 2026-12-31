@@ -1,4 +1,3 @@
-
 -- Custom Anims
 
 local Players = game:GetService("Players")
@@ -6,14 +5,6 @@ local UIS = game:GetService("UserInputService")
 local RS = game:GetService("RunService")
 
 local player = Players.LocalPlayer
-local char = player.Character or player.CharacterAdded:Wait()
-local hum = char:WaitForChild("Humanoid")
-local root = char:WaitForChild("HumanoidRootPart")
-
-if hum.RigType ~= Enum.HumanoidRigType.R15 then
-    warn("Só R15")
-    return
-end
 
 -- ANIMATION SETTINGS
 local IDS = {
@@ -24,41 +15,51 @@ local IDS = {
 
 -- Individual animation playback speeds
 local ANIMATION_SPEEDS = {
-    Idle   = 1.0,
-    Walk   = 1.0,
-    Sprint = 1.0,
+    Idle   = 1,
+    Walk   = 1,
+    Sprint = 1,
 }
 
 -- Movement speeds
-local WALK_SPEED = 11
-local SPRINT_SPEED = 25
+local WALK_SPEED = 12
+local SPRINT_SPEED = 24
 
--- Remove Animate
-local function cleanAnimate(c)
-    local a = c:FindFirstChild("Animate")
-    if a then
-        a.Disabled = true
-        pcall(function()
-            a:Destroy()
-        end)
-    end
-end
-
-cleanAnimate(char)
-
-local animator = hum:FindFirstChildOfClass("Animator")
-    or Instance.new("Animator")
-
-animator.Parent = hum
-
-for _, t in pairs(animator:GetPlayingAnimationTracks()) do
-    t:Stop(0)
-end
+local char = nil
+local hum = nil
+local root = nil
+local animator = nil
 
 local tracks = {}
 local current = nil
 local sprinting = false
 local lastState = ""
+
+local function destroyAnimateInstance(inst)
+    if inst and inst.Name == "Animate" and (inst:IsA("LocalScript") or inst:IsA("Script")) then
+        inst.Disabled = true
+        pcall(function()
+            inst:Destroy()
+        end)
+    end
+end
+
+-- Removes Animate immediately if present, and also catches it if added right after spawn
+local function cleanAnimate(c)
+    for _, child in ipairs(c:GetChildren()) do
+        destroyAnimateInstance(child)
+    end
+
+    local conn
+    conn = c.ChildAdded:Connect(function(child)
+        destroyAnimateInstance(child)
+    end)
+
+    task.delay(5, function()
+        if conn then
+            conn:Disconnect()
+        end
+    end)
+end
 
 local function makeTrack(id)
     local anim = Instance.new("Animation")
@@ -72,17 +73,15 @@ local function makeTrack(id)
 end
 
 local function setupTracks()
+    table.clear(tracks)
     tracks.Idle = makeTrack(IDS.Idle)
     tracks.Walk = makeTrack(IDS.Walk)
     tracks.Sprint = makeTrack(IDS.Sprint)
 end
 
-setupTracks()
-
 local function play(name)
     local track = tracks[name]
     if not track then return end
-
     if current == track then return end
 
     if current then
@@ -91,12 +90,40 @@ local function play(name)
 
     current = track
     track:Play(0.15)
-
-    -- Apply individual animation speed
     track:AdjustSpeed(ANIMATION_SPEEDS[name] or 1)
 end
 
-hum.WalkSpeed = WALK_SPEED
+local function applyWalkSpeed()
+    if not hum then return end
+    hum.WalkSpeed = sprinting and SPRINT_SPEED or WALK_SPEED
+end
+
+local function initCharacter(newChar)
+    char = newChar
+    hum = char:WaitForChild("Humanoid")
+    root = char:WaitForChild("HumanoidRootPart")
+
+    if hum.RigType ~= Enum.HumanoidRigType.R15 then
+        warn("Not R15")
+    end
+
+    cleanAnimate(char)
+
+    animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+    animator.Parent = hum
+
+    for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+        t:Stop(0)
+    end
+
+    current = nil
+    lastState = ""
+    sprinting = false
+
+    setupTracks()
+    applyWalkSpeed()
+    play("Idle")
+end
 
 -- Shift sprint
 UIS.InputBegan:Connect(function(input, gpe)
@@ -104,24 +131,23 @@ UIS.InputBegan:Connect(function(input, gpe)
 
     if input.KeyCode == Enum.KeyCode.LeftShift
     or input.KeyCode == Enum.KeyCode.RightShift then
-
         sprinting = true
-        hum.WalkSpeed = SPRINT_SPEED
+        applyWalkSpeed()
     end
 end)
 
 UIS.InputEnded:Connect(function(input)
     if input.KeyCode == Enum.KeyCode.LeftShift
     or input.KeyCode == Enum.KeyCode.RightShift then
-
         sprinting = false
-        hum.WalkSpeed = WALK_SPEED
+        applyWalkSpeed()
     end
 end)
 
 -- Animation updates
 RS.RenderStepped:Connect(function()
-    if not hum or hum.Health <= 0 then return end
+    if not char or not hum or not root or hum.Health <= 0 then return end
+    if not root.Parent then return end
 
     local moving = root.AssemblyLinearVelocity.Magnitude > 1.2
     local state = ""
@@ -140,35 +166,18 @@ RS.RenderStepped:Connect(function()
     end
 end)
 
--- Start idle
-play("Idle")
-
--- Respawn
+-- Hook future respawns first so none are missed
 player.CharacterAdded:Connect(function(newChar)
-    char = newChar
-    hum = char:WaitForChild("Humanoid")
-    root = char:WaitForChild("HumanoidRootPart")
-
-    cleanAnimate(char)
-
-    animator = hum:FindFirstChildOfClass("Animator")
-        or Instance.new("Animator")
-
-    animator.Parent = hum
-
-    for _, t in pairs(animator:GetPlayingAnimationTracks()) do
-        t:Stop(0)
-    end
-
-    setupTracks()
-
-    current = nil
-    lastState = ""
-    sprinting = false
-
-    hum.WalkSpeed = WALK_SPEED
-
-    play("Idle")
+    task.spawn(function()
+        initCharacter(newChar)
+    end)
 end)
+
+-- Initialize existing character if already spawned
+if player.Character then
+    task.spawn(function()
+        initCharacter(player.Character)
+    end)
+end
 
 print("Custom animations loaded!")
