@@ -1,0 +1,120 @@
+
+--// Asset Tool Giver - LocalScript
+
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+--// GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "AssetToolGiver"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 300, 0, 170)
+frame.Position = UDim2.new(0.5, -150, 0.5, -85)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.BackgroundTransparency = 1
+title.Text = "Asset Tool Giver"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.TextSize = 20
+title.Font = Enum.Font.GothamBold
+title.Parent = frame
+
+local input = Instance.new("TextBox")
+input.Size = UDim2.new(0.85, 0, 0, 40)
+input.Position = UDim2.new(0.075, 0, 0, 55)
+input.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+input.TextColor3 = Color3.new(1, 1, 1)
+input.PlaceholderText = "Enter Asset ID..."
+input.PlaceholderColor3 = Color3.fromRGB(160, 160, 160)
+input.Text = ""
+input.TextSize = 16
+input.Font = Enum.Font.Gotham
+input.ClearTextOnFocus = false
+input.Parent = frame
+
+local inputCorner = Instance.new("UICorner")
+inputCorner.CornerRadius = UDim.new(0, 6)
+inputCorner.Parent = input
+
+local button = Instance.new("TextButton")
+button.Size = UDim2.new(0.85, 0, 0, 40)
+button.Position = UDim2.new(0.075, 0, 0, 105)
+button.BackgroundColor3 = Color3.fromRGB(70, 110, 220)
+button.Text = "GET TOOL"
+button.TextColor3 = Color3.new(1, 1, 1)
+button.TextSize = 16
+button.Font = Enum.Font.GothamBold
+button.Parent = frame
+
+local buttonCorner = Instance.new("UICorner")
+buttonCorner.CornerRadius = UDim.new(0, 6)
+buttonCorner.Parent = button
+
+--// Status
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, 0, 0, 20)
+status.Position = UDim2.new(0, 0, 1, 5)
+status.BackgroundTransparency = 1
+status.Text = ""
+status.TextColor3 = Color3.new(1, 1, 1)
+status.TextSize = 12
+status.Font = Enum.Font.Gotham
+status.Parent = frame
+
+--// Load Asset
+button.MouseButton1Click:Connect(function()
+    local assetId = input.Text
+
+    if not tonumber(assetId) then
+        status.Text = "Invalid Asset ID!"
+        status.TextColor3 = Color3.fromRGB(255, 80, 80)
+        return
+    end
+
+    button.Text = "LOADING..."
+    status.Text = ""
+
+    local success, result = pcall(function()
+        return game:GetObjects("rbxassetid://" .. assetId)
+    end)
+
+    if success and result then
+        local toolFound = false
+
+        for _, object in ipairs(result) do
+            local tool = object:IsA("Tool") and object
+                or object:FindFirstChildWhichIsA("Tool", true)
+
+            if tool then
+                local backpack = player:WaitForChild("Backpack")
+                tool.Parent = backpack
+                toolFound = true
+                break
+            end
+        end
+
+        if toolFound then
+            status.Text = "Tool loaded!"
+            status.TextColor3 = Color3.fromRGB(80, 255, 120)
+        else
+            status.Text = "No Tool found in asset."
+            status.TextColor3 = Color3.fromRGB(255, 80, 80)
+        end
+    else
+        status.Text = "Asset loading blocked or failed."
+        status.TextColor3 = Color3.fromRGB(255, 80, 80)
+    end
+
+    button.Text = "GET TOOL"
+end)
