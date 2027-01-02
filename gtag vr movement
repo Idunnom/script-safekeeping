@@ -1,0 +1,220 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VRService = game:GetService("VRService")
+local Workspace = game:GetService("Workspace")
+
+local player = Players.LocalPlayer
+
+local CONFIG = {
+	PushMultiplier = 1.45,
+	MaxSpeed = 38,
+	SurfaceReach = 0.85,
+	HandRadius = 0.35,
+	AirDrag = 0.992,
+	GroundDrag = 0.88,
+	ShowClientHands = true,
+}
+
+local activeConnection: RBXScriptConnection? = nil
+local clientHands: { BasePart } = {}
+
+local function clearClientHands()
+	for _, part in ipairs(clientHands) do
+		if part and part.Parent then
+			part:Destroy()
+		end
+	end
+	table.clear(clientHands)
+end
+
+local function createClientHand(name: string, color: Color3): Part
+	local hand = Instance.new("Part")
+	hand.Name = name
+	hand.Size = Vector3.new(0.28, 0.28, 0.45)
+	hand.Shape = Enum.PartType.Block
+	hand.Material = Enum.Material.SmoothPlastic
+	hand.Color = color
+	hand.Anchored = true
+	hand.CanCollide = false
+	hand.CastShadow = false
+	hand.Parent = Workspace.CurrentCamera
+	table.insert(clientHands, hand)
+	return hand
+end
+
+local function getCharacterParts(character: Model): (Humanoid?, BasePart?)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return humanoid, rootPart
+end
+
+local function getTrackingWorldCFrame(userCFrame: Enum.UserCFrame, rootPart: BasePart): CFrame
+	local camera = Workspace.CurrentCamera
+	local vrCFrame = VRService:GetUserCFrame(userCFrame)
+	local baseCFrame = camera and camera.CFrame or rootPart.CFrame
+	return baseCFrame * vrCFrame
+end
+
+local function isHandTouchingSurface(handPos: Vector3, character: Model): (boolean, Vector3)
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character, table.unpack(clientHands) }
+
+	local parts = Workspace:GetPartBoundsInRadius(handPos, CONFIG.HandRadius + CONFIG.SurfaceReach, params)
+	if #parts == 0 then
+		return false, Vector3.zero
+	end
+
+	local closestPoint = handPos
+	local minDist = math.huge
+	for _, part in ipairs(parts) do
+		if part:IsA("BasePart") and part.CanCollide then
+			local nearest = part:GetClosestPointOnSurface(handPos)
+			local dist = (nearest - handPos).Magnitude
+			if dist < minDist then
+				minDist = dist
+				closestPoint = nearest
+			end
+		end
+	end
+
+	if minDist <= (CONFIG.HandRadius + CONFIG.SurfaceReach) then
+		local delta = handPos - closestPoint
+		local normal = delta.Magnitude > 1e-4 and delta.Unit or Vector3.yAxis
+		return true, normal
+	end
+
+	return false, Vector3.zero
+end
+
+local function stopVRMovement(character: Model?)
+	if activeConnection then
+		activeConnection:Disconnect()
+		activeConnection = nil
+	end
+	clearClientHands()
+
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.PlatformStand = false
+		end
+	end
+end
+
+local function startVRMovement(character: Model)
+	stopVRMovement(nil)
+
+	local humanoid, rootPart = getCharacterParts(character)
+	if not humanoid or not rootPart then
+		return
+	end
+
+	humanoid.PlatformStand = true
+
+	local leftHandPart = CONFIG.ShowClientHands and createClientHand("VR_LeftHand", Color3.fromRGB(80, 170, 255)) or nil
+	local rightHandPart = CONFIG.ShowClientHands and createClientHand("VR_RightHand", Color3.fromRGB(255, 110, 110)) or nil
+
+	local prevLeftPos: Vector3? = nil
+	local prevRightPos: Vector3? = nil
+
+	activeConnection = RunService.Heartbeat:Connect(function(dt: number)
+		if dt <= 0 or not character.Parent or not rootPart.Parent then
+			stopVRMovement(character)
+			return
+		end
+
+		if not UserInputService.VREnabled then
+			stopVRMovement(character)
+			return
+		end
+
+		local leftCF = getTrackingWorldCFrame(Enum.UserCFrame.LeftHand, rootPart)
+		local rightCF = getTrackingWorldCFrame(Enum.UserCFrame.RightHand, rootPart)
+		local headCF = getTrackingWorldCFrame(Enum.UserCFrame.Head, rootPart)
+
+		if leftHandPart then
+			leftHandPart.CFrame = leftCF
+		end
+		if rightHandPart then
+			rightHandPart.CFrame = rightCF
+		end
+
+		-- Rotate whole body horizontally with head yaw so other players see facing direction
+		local lookXZ = Vector3.new(headCF.LookVector.X, 0, headCF.LookVector.Z)
+		if lookXZ.Magnitude > 1e-4 then
+			local targetYawCFrame = CFrame.lookAt(rootPart.Position, rootPart.Position + lookXZ.Unit)
+			rootPart.CFrame = CFrame.new(rootPart.Position) * targetYawCFrame.Rotation
+		end
+
+		local currentVel = rootPart.AssemblyLinearVelocity
+		local pushImpulse = Vector3.zero
+		local anyTouching = false
+
+		if prevLeftPos then
+			local leftHandVel = (leftCF.Position - prevLeftPos) / dt
+			local touching, normal = isHandTouchingSurface(leftCF.Position, character)
+			if touching then
+				anyTouching = true
+				local rawPush = -leftHandVel * CONFIG.PushMultiplier
+				local intoSurface = math.max(0, -leftHandVel:Dot(normal))
+				pushImpulse += rawPush + (normal * intoSurface * CONFIG.PushMultiplier * 0.5)
+			end
+		end
+
+		if prevRightPos then
+			local rightHandVel = (rightCF.Position - prevRightPos) / dt
+			local touching, normal = isHandTouchingSurface(rightCF.Position, character)
+			if touching then
+				anyTouching = true
+				local rawPush = -rightHandVel * CONFIG.PushMultiplier
+				local intoSurface = math.max(0, -rightHandVel:Dot(normal))
+				pushImpulse += rawPush + (normal * intoSurface * CONFIG.PushMultiplier * 0.5)
+			end
+		end
+
+		prevLeftPos = leftCF.Position
+		prevRightPos = rightCF.Position
+
+		local newVel = currentVel + pushImpulse
+		local drag = anyTouching and CONFIG.GroundDrag or CONFIG.AirDrag
+		newVel = Vector3.new(newVel.X * drag, newVel.Y, newVel.Z * drag)
+
+		if newVel.Magnitude > CONFIG.MaxSpeed then
+			newVel = newVel.Unit * CONFIG.MaxSpeed
+		end
+
+		rootPart.AssemblyLinearVelocity = newVel
+	end)
+end
+
+local function evaluateVRState()
+	local character = player.Character
+	if not character then
+		stopVRMovement(nil)
+		return
+	end
+
+	if UserInputService.VREnabled then
+		startVRMovement(character)
+	else
+		stopVRMovement(character)
+	end
+end
+
+player.CharacterRemoving:Connect(function(character)
+	stopVRMovement(character)
+end)
+
+player.CharacterAdded:Connect(function(character)
+	character:WaitForChild("HumanoidRootPart", 10)
+	character:WaitForChild("Humanoid", 10)
+	evaluateVRState()
+end)
+
+UserInputService:GetPropertyChangedSignal("VREnabled"):Connect(evaluateVRState)
+
+if player.Character then
+	evaluateVRState()
+end
