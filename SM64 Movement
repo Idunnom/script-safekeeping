@@ -35,15 +35,15 @@ local Config = {
     FadeTime = 0.15,
 
     Animations = {
-        Idle = "rbxassetid://0",
-        Walk = "rbxassetid://0",
-        Run = "rbxassetid://0",
+        Idle = "rbxassetid://77786727620364",
+        Walk = "rbxassetid://79081744770812",
+        Run = "rbxassetid://117830374930403",
 
-        Jump = "rbxassetid://0",
-        Fall = "rbxassetid://0",
+        Jump = "rbxassetid://117513983410171",
+        Fall = "rbxassetid://102933665532878",
         Land = "rbxassetid://0",
 
-        LongJump = "rbxassetid://0",
+        LongJump = "rbxassetid://99250561182868",
         Dive = "rbxassetid://0",
     }
 }
