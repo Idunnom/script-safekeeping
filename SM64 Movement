@@ -37,7 +37,7 @@ local Config = {
     AnimationSpeeds = {
         Idle = 1,
         Walk = 1,
-        Run = 2.5,
+        Run = 1.8,
 
         Jump = 1,
         Fall = 1,
