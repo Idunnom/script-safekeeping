@@ -1,7 +1,6 @@
 
 -- MARIO 64 STYLE MOVEMENT
 -- StarterPlayer > StarterPlayerScripts
--- Uses Roblox's DEFAULT movement controller.
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -33,6 +32,20 @@ local Config = {
     DiveKey = Enum.KeyCode.Q,
 
     FadeTime = 0.15,
+
+    -- CUSTOM ANIMATION SPEEDS
+    AnimationSpeeds = {
+        Idle = 1,
+        Walk = 1,
+        Run = 1.3,
+
+        Jump = 1,
+        Fall = 1,
+        Land = 1,
+
+        LongJump = 1,
+        Dive = 1,
+    },
 
     Animations = {
         Idle = "rbxassetid://77786727620364",
@@ -96,7 +109,12 @@ local function PlayAnimation(name, looped)
     CurrentAnimation = name
 
     track.Looped = looped or false
+
+    -- APPLY CUSTOM ANIMATION SPEED
+    local speed = Config.AnimationSpeeds[name] or 1
+
     track:Play(Config.FadeTime)
+    track:AdjustSpeed(speed)
 
 end
 
@@ -131,10 +149,6 @@ local function SetupCharacter(char)
 
     Animator = Humanoid:WaitForChild("Animator")
 
-    -- IMPORTANT:
-    -- Never set WalkSpeed to zero.
-    -- Keep Roblox's default movement controller enabled.
-
     Humanoid.WalkSpeed = Config.WalkSpeed
     Humanoid.UseJumpPower = true
     Humanoid.JumpPower = Config.JumpPower
@@ -147,7 +161,6 @@ local function SetupCharacter(char)
     IsLongJumping = false
     WasGrounded = false
 
-    -- Only disable default animations if custom animations exist.
     local HasCustomAnimations = false
 
     for _, id in pairs(Config.Animations) do
@@ -374,8 +387,6 @@ RunService.Heartbeat:Connect(function(dt)
 
         end
 
-        -- Keep a small nonzero controller speed.
-        -- No input still means no movement.
         Humanoid.WalkSpeed = math.max(CurrentSpeed, 0)
 
         --------------------------------------------------
