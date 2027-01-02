@@ -1,0 +1,592 @@
+
+--[[
+    SUPER MARIO 64 STYLE MOVEMENT
+    Single LocalScript
+    Place inside StarterPlayer > StarterCharacterScripts
+
+    Supports R6 and R15, depending on your animation assets.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local Character = script.Parent
+local Humanoid = Character:WaitForChild("Humanoid")
+local Root = Character:WaitForChild("HumanoidRootPart")
+
+--------------------------------------------------
+-- CONFIGURATION
+--------------------------------------------------
+
+local Config = {
+
+    -- Movement
+    WalkSpeed = 18,
+    RunSpeed = 30,
+
+    GroundAcceleration = 65,
+    GroundDeceleration = 45,
+
+    AirAcceleration = 25,
+    AirDeceleration = 8,
+
+    MaxAirSpeed = 32,
+
+    -- Jumping
+    JumpPower = 52,
+    LongJumpPower = 43,
+    LongJumpSpeed = 48,
+
+    -- Diving
+    DiveSpeed = 55,
+    DiveUpwardPower = 12,
+
+    -- Other
+    EnableSprint = true,
+    SprintKey = Enum.KeyCode.LeftShift,
+
+    LongJumpKey = Enum.KeyCode.LeftControl,
+    DiveKey = Enum.KeyCode.Q,
+
+    -- Animation transition speed
+    FadeTime = 0.15,
+
+    -- Animation IDs
+    -- Replace these with your own uploaded animations.
+
+    Animations = {
+
+        Idle = "rbxassetid://0",
+        Walk = "rbxassetid://0",
+        Run = "rbxassetid://0",
+
+        Jump = "rbxassetid://0",
+        Fall = "rbxassetid://0",
+        Land = "rbxassetid://0",
+
+        LongJump = "rbxassetid://0",
+        Dive = "rbxassetid://0",
+
+    }
+}
+
+--------------------------------------------------
+-- INITIALIZATION
+--------------------------------------------------
+
+local Animator = Humanoid:FindFirstChildOfClass("Animator")
+
+if not Animator then
+    Animator = Instance.new("Animator")
+    Animator.Parent = Humanoid
+end
+
+-- Disable default animation script so it doesn't
+-- interfere with our custom animations.
+
+local AnimateScript = Character:FindFirstChild("Animate")
+
+if AnimateScript then
+    AnimateScript.Disabled = true
+end
+
+Humanoid.WalkSpeed = 0
+Humanoid.AutoRotate = true
+Humanoid.UseJumpPower = true
+
+--------------------------------------------------
+-- LOAD ANIMATIONS
+--------------------------------------------------
+
+local Tracks = {}
+
+for Name, ID in pairs(Config.Animations) do
+
+    if ID ~= "rbxassetid://0" then
+
+        local Animation = Instance.new("Animation")
+        Animation.AnimationId = ID
+
+        local Track = Animator:LoadAnimation(Animation)
+
+        Tracks[Name] = Track
+
+        if Name == "Idle"
+        or Name == "Walk"
+        or Name == "Run" then
+
+            Track.Priority = Enum.AnimationPriority.Movement
+
+        else
+
+            Track.Priority = Enum.AnimationPriority.Action
+
+        end
+
+    end
+
+end
+
+--------------------------------------------------
+-- ANIMATION CONTROLLER
+--------------------------------------------------
+
+local CurrentAnimation = nil
+
+local function PlayAnimation(Name, Loop, Fade)
+
+    local Track = Tracks[Name]
+
+    if not Track then
+        return
+    end
+
+    if CurrentAnimation == Name and Track.IsPlaying then
+        return
+    end
+
+    if CurrentAnimation and Tracks[CurrentAnimation] then
+        Tracks[CurrentAnimation]:Stop(
+            Fade or Config.FadeTime
+        )
+    end
+
+    CurrentAnimation = Name
+
+    Track.Looped = Loop or false
+
+    Track:Play(Fade or Config.FadeTime)
+
+end
+
+local function StopAnimation()
+
+    if CurrentAnimation and Tracks[CurrentAnimation] then
+        Tracks[CurrentAnimation]:Stop(Config.FadeTime)
+    end
+
+    CurrentAnimation = nil
+
+end
+
+--------------------------------------------------
+-- MOVEMENT VARIABLES
+--------------------------------------------------
+
+local Velocity = Vector3.zero
+
+local IsDiving = false
+local IsLongJumping = false
+
+local WasGrounded = true
+local LandingTime = 0
+
+local DiveConnection = nil
+
+--------------------------------------------------
+-- HELPER FUNCTIONS
+--------------------------------------------------
+
+local function IsGrounded()
+
+    return Humanoid.FloorMaterial ~= Enum.Material.Air
+
+end
+
+local function GetCameraDirection()
+
+    local Camera = workspace.CurrentCamera
+
+    if not Camera then
+        return Vector3.zero
+    end
+
+    local Direction = Humanoid.MoveDirection
+
+    return Vector3.new(
+        Direction.X,
+        0,
+        Direction.Z
+    )
+
+end
+
+local function Accelerate(Current, Target, Amount, DeltaTime)
+
+    local Difference = Target - Current
+
+    local Distance = Difference.Magnitude
+
+    if Distance <= 0 then
+        return Target
+    end
+
+    local Change = math.min(
+        Distance,
+        Amount * DeltaTime
+    )
+
+    return Current + Difference.Unit * Change
+
+end
+
+local function GetHorizontalVelocity()
+
+    local Current = Root.AssemblyLinearVelocity
+
+    return Vector3.new(Current.X, 0, Current.Z)
+
+end
+
+local function SetHorizontalVelocity(NewVelocity)
+
+    local Current = Root.AssemblyLinearVelocity
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        NewVelocity.X,
+        Current.Y,
+        NewVelocity.Z
+    )
+
+end
+
+--------------------------------------------------
+-- NORMAL JUMP
+--------------------------------------------------
+
+local function NormalJump()
+
+    if not IsGrounded() then
+        return
+    end
+
+    IsDiving = false
+    IsLongJumping = false
+
+    local Current = Root.AssemblyLinearVelocity
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        Current.X,
+        Config.JumpPower,
+        Current.Z
+    )
+
+    Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+
+    PlayAnimation("Jump", false)
+
+end
+
+--------------------------------------------------
+-- LONG JUMP
+--------------------------------------------------
+
+local function LongJump()
+
+    if not IsGrounded() then
+        return
+    end
+
+    local Direction = GetCameraDirection()
+
+    if Direction.Magnitude < 0.1 then
+        Direction = Root.CFrame.LookVector
+    end
+
+    Direction = Vector3.new(
+        Direction.X,
+        0,
+        Direction.Z
+    ).Unit
+
+    IsLongJumping = true
+    IsDiving = false
+
+    Velocity = Direction * Config.LongJumpSpeed
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        Velocity.X,
+        Config.LongJumpPower,
+        Velocity.Z
+    )
+
+    Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+
+    PlayAnimation("LongJump", false)
+
+end
+
+--------------------------------------------------
+-- DIVE
+--------------------------------------------------
+
+local function Dive()
+
+    if IsGrounded() then
+        return
+    end
+
+    if IsDiving then
+        return
+    end
+
+    IsDiving = true
+    IsLongJumping = false
+
+    local Direction = GetCameraDirection()
+
+    if Direction.Magnitude < 0.1 then
+        Direction = Root.CFrame.LookVector
+    end
+
+    Direction = Vector3.new(
+        Direction.X,
+        0,
+        Direction.Z
+    ).Unit
+
+    Velocity = Direction * Config.DiveSpeed
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        Velocity.X,
+        Config.DiveUpwardPower,
+        Velocity.Z
+    )
+
+    PlayAnimation("Dive", false)
+
+end
+
+--------------------------------------------------
+-- INPUT
+--------------------------------------------------
+
+UserInputService.InputBegan:Connect(function(Input, Processed)
+
+    if Processed then
+        return
+    end
+
+    if Input.KeyCode == Enum.KeyCode.Space then
+
+        if UserInputService:IsKeyDown(Config.LongJumpKey)
+        and IsGrounded() then
+
+            LongJump()
+
+        else
+
+            NormalJump()
+
+        end
+
+    elseif Input.KeyCode == Config.DiveKey then
+
+        Dive()
+
+    end
+
+end)
+
+--------------------------------------------------
+-- MOVEMENT UPDATE
+--------------------------------------------------
+
+RunService.Heartbeat:Connect(function(DeltaTime)
+
+    if Humanoid.Health <= 0 then
+        return
+    end
+
+    local Grounded = IsGrounded()
+
+    local InputDirection = GetCameraDirection()
+
+    local CurrentVelocity = GetHorizontalVelocity()
+
+    --------------------------------------------------
+    -- LANDING DETECTION
+    --------------------------------------------------
+
+    if Grounded and not WasGrounded then
+
+        IsDiving = false
+        IsLongJumping = false
+
+        LandingTime = tick()
+
+        PlayAnimation("Land", false)
+
+    end
+
+    WasGrounded = Grounded
+
+    --------------------------------------------------
+    -- DIVE MOVEMENT
+    --------------------------------------------------
+
+    if IsDiving and not Grounded then
+
+        Velocity = Accelerate(
+            CurrentVelocity,
+            Velocity,
+            Config.AirDeceleration,
+            DeltaTime
+        )
+
+        SetHorizontalVelocity(Velocity)
+
+        return
+
+    end
+
+    --------------------------------------------------
+    -- LONG JUMP MOVEMENT
+    --------------------------------------------------
+
+    if IsLongJumping and not Grounded then
+
+        Velocity = Accelerate(
+            CurrentVelocity,
+            Vector3.zero,
+            5,
+            DeltaTime
+        )
+
+        SetHorizontalVelocity(Velocity)
+
+        return
+
+    end
+
+    --------------------------------------------------
+    -- GROUND MOVEMENT
+    --------------------------------------------------
+
+    if Grounded then
+
+        local TargetSpeed = Config.WalkSpeed
+
+        local Sprinting = Config.EnableSprint
+            and UserInputService:IsKeyDown(Config.SprintKey)
+
+        if Sprinting then
+            TargetSpeed = Config.RunSpeed
+        end
+
+        local TargetVelocity = InputDirection * TargetSpeed
+
+        if InputDirection.Magnitude > 0.05 then
+
+            Velocity = Accelerate(
+                CurrentVelocity,
+                TargetVelocity,
+                Config.GroundAcceleration,
+                DeltaTime
+            )
+
+        else
+
+            Velocity = Accelerate(
+                CurrentVelocity,
+                Vector3.zero,
+                Config.GroundDeceleration,
+                DeltaTime
+            )
+
+        end
+
+        SetHorizontalVelocity(Velocity)
+
+        --------------------------------------------------
+        -- GROUND ANIMATIONS
+        --------------------------------------------------
+
+        if tick() - LandingTime < 0.35 then
+            return
+        end
+
+        local Speed = Velocity.Magnitude
+
+        if Speed < 1 then
+
+            PlayAnimation("Idle", true)
+
+        elseif Sprinting then
+
+            PlayAnimation("Run", true)
+
+        else
+
+            PlayAnimation("Walk", true)
+
+        end
+
+    --------------------------------------------------
+    -- AIR MOVEMENT
+    --------------------------------------------------
+
+    else
+
+        local TargetVelocity = InputDirection * Config.MaxAirSpeed
+
+        if InputDirection.Magnitude > 0.05 then
+
+            Velocity = Accelerate(
+                CurrentVelocity,
+                TargetVelocity,
+                Config.AirAcceleration,
+                DeltaTime
+            )
+
+        else
+
+            Velocity = Accelerate(
+                CurrentVelocity,
+                Vector3.zero,
+                Config.AirDeceleration,
+                DeltaTime
+            )
+
+        end
+
+        SetHorizontalVelocity(Velocity)
+
+        --------------------------------------------------
+        -- AIR ANIMATIONS
+        --------------------------------------------------
+
+        if Root.AssemblyLinearVelocity.Y > 0 then
+
+            if not IsLongJumping then
+                PlayAnimation("Jump", true)
+            end
+
+        else
+
+            if not IsLongJumping then
+                PlayAnimation("Fall", true)
+            end
+
+        end
+
+    end
+
+end)
+
+--------------------------------------------------
+-- CLEANUP
+--------------------------------------------------
+
+Humanoid.Died:Connect(function()
+
+    StopAnimation()
+
+    for _, Track in pairs(Tracks) do
+        Track:Stop(0)
+        Track:Destroy()
+    end
+
+end)
