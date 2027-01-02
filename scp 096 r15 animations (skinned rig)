@@ -96,6 +96,7 @@ local function play(name)
 end
 
 hum.WalkSpeed = WALK_SPEED
+hum.JumpPower = 75
 
 -- Shift sprint
 UIS.InputBegan:Connect(function(input, gpe)
