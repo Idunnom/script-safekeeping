@@ -1,7 +1,0 @@
--- LocalScript in StarterPlayer > StarterPlayerScripts
-local action = game:GetService("StarterPlayer"):WaitForChild("PlayerModule")
-    :WaitForChild("InputContexts"):WaitForChild("CameraContext")
-    :WaitForChild("MouseLockSwitchAction")
-
-action:WaitForChild("KeyboardPrimaryBinding").KeyCode = Enum.KeyCode.LeftAlt
-action:WaitForChild("KeyboardSecondaryBinding").KeyCode = Enum.KeyCode.LeftAlt   
