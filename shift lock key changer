@@ -1,5 +1,5 @@
 
--- CUSTOM SHIFTLOCK GUI
+-- MARIO 64 STYLE MOVEMENT
 -- StarterPlayer > StarterPlayerScripts
 
 local Players = game:GetService("Players")
@@ -12,107 +12,193 @@ local Player = Players.LocalPlayer
 -- SETTINGS
 --------------------------------------------------
 
-local ShiftlockKey = Enum.KeyCode.LeftAlt
+local Config = {
+    WalkSpeed = 18,
+    RunSpeed = 30,
 
-local Enabled = false
-local WaitingForKey = false
+    Acceleration = 55,
+    Deceleration = 65,
 
-local Camera = workspace.CurrentCamera
+    JumpPower = 52,
 
---------------------------------------------------
--- GUI
---------------------------------------------------
+    LongJumpPower = 43,
+    LongJumpSpeed = 60,
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "CustomShiftlockGUI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.Parent = Player:WaitForChild("PlayerGui")
+    DiveSpeed = 55,
+    DivePower = 12,
 
-local Main = Instance.new("Frame")
-Main.Size = UDim2.new(0, 220, 0, 145)
-Main.Position = UDim2.new(0, 20, 0.5, -72)
-Main.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
-Main.BorderSizePixel = 0
-Main.Parent = ScreenGui
+    SprintKey = Enum.KeyCode.LeftShift,
+    LongJumpKey = Enum.KeyCode.LeftControl,
+    DiveKey = Enum.KeyCode.Q,
 
-local Corner = Instance.new("UICorner")
-Corner.CornerRadius = UDim.new(0, 10)
-Corner.Parent = Main
+    FadeTime = 0.15,
 
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 35)
-Title.BackgroundTransparency = 1
-Title.Text = "SHIFTLOCK SETTINGS"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.TextSize = 15
-Title.Font = Enum.Font.GothamBold
-Title.Parent = Main
+    -- CUSTOM ANIMATION SPEEDS
+    AnimationSpeeds = {
+        Idle = 1,
+        Walk = 1,
+        Run = 1.6,
 
---------------------------------------------------
--- ENABLE BUTTON
---------------------------------------------------
+        Jump = 1,
+        Fall = 1,
+        Land = 1,
 
-local Toggle = Instance.new("TextButton")
-Toggle.Size = UDim2.new(1, -20, 0, 35)
-Toggle.Position = UDim2.new(0, 10, 0, 42)
-Toggle.BackgroundColor3 = Color3.fromRGB(170, 50, 50)
-Toggle.TextColor3 = Color3.new(1, 1, 1)
-Toggle.TextSize = 13
-Toggle.Font = Enum.Font.GothamBold
-Toggle.Text = "Shiftlock: OFF"
-Toggle.Parent = Main
+        LongJump = 1,
+        Dive = 1,
+    },
 
-local ToggleCorner = Instance.new("UICorner")
-ToggleCorner.CornerRadius = UDim.new(0, 6)
-ToggleCorner.Parent = Toggle
+    Animations = {
+        Idle = "rbxassetid://77786727620364",
+        Walk = "rbxassetid://79081744770812",
+        Run = "rbxassetid://117830374930403",
+
+        Jump = "rbxassetid://117513983410171",
+        Fall = "rbxassetid://102933665532878",
+        Land = "rbxassetid://0",
+
+        LongJump = "rbxassetid://99250561182868",
+        Dive = "rbxassetid://0",
+    }
+}
 
 --------------------------------------------------
--- KEY CHANGE BUTTON
+-- VARIABLES
 --------------------------------------------------
 
-local ChangeKey = Instance.new("TextButton")
-ChangeKey.Size = UDim2.new(1, -20, 0, 35)
-ChangeKey.Position = UDim2.new(0, 10, 0, 85)
-ChangeKey.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
-ChangeKey.TextColor3 = Color3.new(1, 1, 1)
-ChangeKey.TextSize = 13
-ChangeKey.Font = Enum.Font.GothamBold
-ChangeKey.Text = "Key: LeftAlt"
-ChangeKey.Parent = Main
+local Character
+local Humanoid
+local Root
+local Animator
 
-local KeyCorner = Instance.new("UICorner")
-KeyCorner.CornerRadius = UDim.new(0, 6)
-KeyCorner.Parent = ChangeKey
+local Tracks = {}
+local CurrentAnimation
+
+local CurrentSpeed = Config.WalkSpeed
+
+local IsDiving = false
+local IsLongJumping = false
+
+local WasGrounded = false
+local LandingTime = 0
+
+local function Grounded()
+    return Humanoid
+        and Humanoid.FloorMaterial ~= Enum.Material.Air
+end
 
 --------------------------------------------------
--- SHIFTLOCK FUNCTION
+-- ANIMATIONS
 --------------------------------------------------
 
-local function SetShiftlock(value)
+local function PlayAnimation(name, looped)
 
-    Enabled = value
+    local track = Tracks[name]
 
-    Toggle.Text = Enabled and
-        "Shiftlock: ON" or
-        "Shiftlock: OFF"
+    if not track then
+        return
+    end
 
-    Toggle.BackgroundColor3 = Enabled and
-        Color3.fromRGB(40, 160, 80) or
-        Color3.fromRGB(170, 50, 50)
+    if CurrentAnimation == name and track.IsPlaying then
+        return
+    end
 
-    if not Enabled then
+    if CurrentAnimation and Tracks[CurrentAnimation] then
+        Tracks[CurrentAnimation]:Stop(Config.FadeTime)
+    end
 
-        UserInputService.MouseBehavior =
-            Enum.MouseBehavior.Default
+    CurrentAnimation = name
 
-        local character = Player.Character
+    track.Looped = looped or false
 
-        if character then
-            local humanoid = character:FindFirstChildOfClass("Humanoid")
+    -- APPLY CUSTOM ANIMATION SPEED
+    local speed = Config.AnimationSpeeds[name] or 1
 
-            if humanoid then
-                humanoid.AutoRotate = true
+    track:Play(Config.FadeTime)
+    track:AdjustSpeed(speed)
+
+end
+
+local function StopAnimations()
+
+    for _, track in pairs(Tracks) do
+        track:Stop(0.1)
+    end
+
+    CurrentAnimation = nil
+
+end
+
+--------------------------------------------------
+-- CHARACTER SETUP
+--------------------------------------------------
+
+local function SetupCharacter(char)
+
+    Character = char
+
+    StopAnimations()
+
+    for _, track in pairs(Tracks) do
+        track:Destroy()
+    end
+
+    table.clear(Tracks)
+
+    Humanoid = char:WaitForChild("Humanoid")
+    Root = char:WaitForChild("HumanoidRootPart")
+
+    Animator = Humanoid:WaitForChild("Animator")
+
+    Humanoid.WalkSpeed = Config.WalkSpeed
+    Humanoid.UseJumpPower = true
+    Humanoid.JumpPower = Config.JumpPower
+    Humanoid.AutoRotate = true
+    Humanoid.PlatformStand = false
+
+    CurrentSpeed = Config.WalkSpeed
+
+    IsDiving = false
+    IsLongJumping = false
+    WasGrounded = false
+
+    local HasCustomAnimations = false
+
+    for _, id in pairs(Config.Animations) do
+        if id ~= "rbxassetid://0" then
+            HasCustomAnimations = true
+            break
+        end
+    end
+
+    local Animate = char:FindFirstChild("Animate")
+
+    if Animate and HasCustomAnimations then
+        Animate.Disabled = true
+    end
+
+    for name, id in pairs(Config.Animations) do
+
+        if id ~= "rbxassetid://0" then
+
+            local animation = Instance.new("Animation")
+            animation.AnimationId = id
+
+            local track = Animator:LoadAnimation(animation)
+
+            if name == "Idle"
+            or name == "Walk"
+            or name == "Run" then
+
+                track.Priority = Enum.AnimationPriority.Movement
+
+            else
+
+                track.Priority = Enum.AnimationPriority.Action
+
             end
+
+            Tracks[name] = track
+
         end
 
     end
@@ -120,144 +206,239 @@ local function SetShiftlock(value)
 end
 
 --------------------------------------------------
--- BUTTONS
+-- SPEED SMOOTHING
 --------------------------------------------------
 
-Toggle.MouseButton1Click:Connect(function()
+local function SmoothSpeed(current, target, amount, dt)
 
-    SetShiftlock(not Enabled)
+    local difference = target - current
 
-end)
+    local change = math.clamp(
+        difference,
+        -amount * dt,
+        amount * dt
+    )
 
-ChangeKey.MouseButton1Click:Connect(function()
+    return current + change
 
-    WaitingForKey = true
-
-    ChangeKey.Text = "Press any key..."
-
-end)
+end
 
 --------------------------------------------------
--- KEY INPUT
+-- LONG JUMP
+--------------------------------------------------
+
+local function LongJump()
+
+    if not Humanoid or not Grounded() then
+        return
+    end
+
+    local direction = Humanoid.MoveDirection
+
+    if direction.Magnitude < 0.1 then
+        direction = Root.CFrame.LookVector
+    end
+
+    direction = Vector3.new(
+        direction.X, 0, direction.Z
+    ).Unit
+
+    IsLongJumping = true
+    IsDiving = false
+
+    Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        direction.X * Config.LongJumpSpeed,
+        Config.LongJumpPower,
+        direction.Z * Config.LongJumpSpeed
+    )
+
+    PlayAnimation("LongJump", false)
+
+end
+
+--------------------------------------------------
+-- DIVE
+--------------------------------------------------
+
+local function Dive()
+
+    if not Humanoid or Grounded() or IsDiving then
+        return
+    end
+
+    local direction = Humanoid.MoveDirection
+
+    if direction.Magnitude < 0.1 then
+        direction = Root.CFrame.LookVector
+    end
+
+    direction = Vector3.new(
+        direction.X, 0, direction.Z
+    ).Unit
+
+    IsDiving = true
+    IsLongJumping = false
+
+    Root.AssemblyLinearVelocity = Vector3.new(
+        direction.X * Config.DiveSpeed,
+        Config.DivePower,
+        direction.Z * Config.DiveSpeed
+    )
+
+    PlayAnimation("Dive", false)
+
+end
+
+--------------------------------------------------
+-- INPUT
 --------------------------------------------------
 
 UserInputService.InputBegan:Connect(function(input, processed)
 
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+    if processed or not Humanoid or Humanoid.Health <= 0 then
         return
     end
 
-    -- Change key mode
-    if WaitingForKey then
+    if input.KeyCode == Enum.KeyCode.Space then
 
-        if input.KeyCode == Enum.KeyCode.Escape then
-
-            WaitingForKey = false
-            ChangeKey.Text = "Key: " .. ShiftlockKey.Name
-
-            return
-
+        if UserInputService:IsKeyDown(Config.LongJumpKey) then
+            LongJump()
         end
 
-        ShiftlockKey = input.KeyCode
+    elseif input.KeyCode == Config.DiveKey then
 
-        WaitingForKey = false
-
-        ChangeKey.Text = "Key: " .. ShiftlockKey.Name
-
-        return
-
-    end
-
-    if processed then
-        return
-    end
-
-    -- Toggle shiftlock
-    if input.KeyCode == ShiftlockKey then
-
-        SetShiftlock(not Enabled)
+        Dive()
 
     end
 
 end)
 
 --------------------------------------------------
--- SHIFTLOCK CAMERA
+-- MAIN UPDATE
 --------------------------------------------------
 
-RunService:BindToRenderStep(
-    "CustomShiftlockCamera",
-    Enum.RenderPriority.Camera.Value + 1,
-    function()
+RunService.Heartbeat:Connect(function(dt)
 
-        if not Enabled then
-            return
+    if not Character or not Character.Parent then
+        return
+    end
+
+    if not Humanoid or Humanoid.Health <= 0 then
+        return
+    end
+
+    local isGrounded = Grounded()
+
+    local moving = Humanoid.MoveDirection.Magnitude > 0.05
+
+    --------------------------------------------------
+    -- LANDING
+    --------------------------------------------------
+
+    if isGrounded and not WasGrounded then
+
+        IsDiving = false
+        IsLongJumping = false
+
+        LandingTime = os.clock()
+
+        PlayAnimation("Land", false)
+
+    end
+
+    WasGrounded = isGrounded
+
+    --------------------------------------------------
+    -- SPEED CONTROL
+    --------------------------------------------------
+
+    if isGrounded then
+
+        local sprinting =
+            UserInputService:IsKeyDown(Config.SprintKey)
+
+        local targetSpeed
+
+        if sprinting then
+            targetSpeed = Config.RunSpeed
+        else
+            targetSpeed = Config.WalkSpeed
         end
 
-        local character = Player.Character
+        if moving then
 
-        if not character then
-            return
-        end
+            CurrentSpeed = SmoothSpeed(
+                CurrentSpeed,
+                targetSpeed,
+                Config.Acceleration,
+                dt
+            )
 
-        local humanoid = character:FindFirstChildOfClass("Humanoid")
-        local root = character:FindFirstChild("HumanoidRootPart")
+        else
 
-        if not humanoid or not root then
-            return
-        end
-
-        Camera = workspace.CurrentCamera
-
-        humanoid.AutoRotate = false
-
-        UserInputService.MouseBehavior =
-            Enum.MouseBehavior.LockCenter
-
-        -- Rotate character toward camera direction
-        local look = Camera.CFrame.LookVector
-
-        local direction = Vector3.new(
-            look.X,
-            0,
-            look.Z
-        )
-
-        if direction.Magnitude > 0.001 then
-
-            root.CFrame = CFrame.lookAt(
-                root.Position,
-                root.Position + direction.Unit
+            CurrentSpeed = SmoothSpeed(
+                CurrentSpeed,
+                0,
+                Config.Deceleration,
+                dt
             )
 
         end
 
+        Humanoid.WalkSpeed = math.max(CurrentSpeed, 0)
+
+        --------------------------------------------------
+        -- GROUND ANIMATIONS
+        --------------------------------------------------
+
+        if os.clock() - LandingTime > 0.35 then
+
+            if not moving then
+
+                PlayAnimation("Idle", true)
+
+            elseif sprinting then
+
+                PlayAnimation("Run", true)
+
+            else
+
+                PlayAnimation("Walk", true)
+
+            end
+
+        end
+
+    else
+
+        --------------------------------------------------
+        -- AIR ANIMATIONS
+        --------------------------------------------------
+
+        if not IsDiving and not IsLongJumping then
+
+            if Root.AssemblyLinearVelocity.Y > 0 then
+                PlayAnimation("Jump", true)
+            else
+                PlayAnimation("Fall", true)
+            end
+
+        end
+
     end
-)
+
+end)
 
 --------------------------------------------------
 -- RESPAWNING
 --------------------------------------------------
 
-Player.CharacterAdded:Connect(function()
+Player.CharacterAdded:Connect(SetupCharacter)
 
-    task.wait(0.2)
+if Player.Character then
+    task.spawn(SetupCharacter, Player.Character)
+end
 
-    if not Enabled then
-        return
-    end
-
-    local character = Player.Character
-
-    if character then
-
-        local humanoid = character:WaitForChild("Humanoid")
-
-        humanoid.AutoRotate = false
-
-    end
-
-end)
-
-print("Custom Shiftlock GUI Ready!")
+print("Mario 64 Movement Controller Ready!")
